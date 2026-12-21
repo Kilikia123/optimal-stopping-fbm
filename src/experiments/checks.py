@@ -26,7 +26,7 @@ def fbm_covariance(cfg: Config, H: float = 0.3, M: int = 20_000) -> Check:
     """Эмпирическая ковариация генератора против теоретической."""
     small = cfg.replace(n_fine=20, n_exercise=10, M_train=M)
     B, _ = adapter.simulate_paths(H, small, seed=cfg.seed)
-    t = small.times
+    t = np.arange(small.history_steps + small.n_fine + 1) * (small.T / small.n_fine)
     emp = (B.T @ B) / M
     th = 0.5 * (
         t[:, None] ** (2 * H) + t[None, :] ** (2 * H) - np.abs(t[:, None] - t[None, :]) ** (2 * H)
@@ -39,7 +39,7 @@ def fbm_covariance(cfg: Config, H: float = 0.3, M: int = 20_000) -> Check:
 
 def reference_mu0(cfg: Config) -> Check:
     """Сверка с опубликованным числом Section 4.1 при mu=0."""
-    ref = cfg.replace(n_exercise=10, n_fine=100, M_train=50_000, M_test=50_000, K=4)
+    ref = cfg.replace(n_exercise=10, n_fine=100, M_train=50_000, M_test=50_000, K=4, signature_window=None)
     r = value_at(0.0, REFERENCE_MU0["H"], ref)
     comb = np.hypot(r.SE, REFERENCE_MU0["SE"])
     z = abs(r.V - REFERENCE_MU0["V"]) / comb

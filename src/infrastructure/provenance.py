@@ -30,7 +30,7 @@ POLICY = (
     "experiments/paired.py",
     "boundary_analysis/inversion.py",
 )
-TRAINING = (*POLICY, "experiments/training.py", "experiments/statistics.py")
+TRAINING = (*POLICY, "experiments/acceleration.py", "experiments/training.py", "experiments/statistics.py", "experiments/adaptive.py")
 PROFILES = {
     "training": (*SHARED, *TRAINING),
     "paired": (*SHARED, *POLICY),

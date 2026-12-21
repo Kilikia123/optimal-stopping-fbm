@@ -23,6 +23,12 @@ def execute(name, replacement, output, forbid_computation=False):
                 'cfg = Config(' in cell.source or cell.source.startswith('RUN_ID =')):
             cell.source = replacement
             break
+    if name == '03-grid.ipynb':
+        for cell in notebook.cells:
+            if cell.get('id') == 'execution-check':
+                cell.source = 'execution = {}; monitor = {}'
+            if cell.get('id') == 'range-preflight':
+                cell.source = 'print("Smoke: explicit tiny grid; adaptive pilot tested separately")'
     if forbid_computation:
         notebook.cells.insert(0, nbformat.v4.new_code_cell('''
 import adapter

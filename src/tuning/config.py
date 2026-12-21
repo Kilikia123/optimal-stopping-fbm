@@ -79,7 +79,10 @@ class TuningConfig:
 
     @property
     def warmup(self):
-        maximum = max((*self.H_windows, *self.drift_windows, *self.sigma_windows))
+        return self.warmup_for(None)
+
+    def warmup_for(self, signature_window):
+        maximum = max((*self.H_windows, *self.drift_windows, *self.sigma_windows, signature_window or 0))
         return int(np.ceil(maximum / self.D)) * self.D
 
 

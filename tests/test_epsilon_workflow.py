@@ -127,13 +127,17 @@ class SavedRunTest(unittest.TestCase):
     def execute_notebook(self, name, overrides=None):
         notebook = json.loads((ROOT / "notebooks" / name).read_text())
         namespace = {"__name__": "__main__"}
-        with patch.object(Path, "cwd", return_value=self.root),\
+        with patch.object(Path, "cwd", return_value=ROOT),\
              patch.object(plt, "show"), contextlib.redirect_stdout(io.StringIO()),\
              contextlib.redirect_stderr(io.StringIO()):
             for index, c in enumerate(notebook["cells"]):
                 if c["cell_type"] != "code":
                     continue
                 source = "".join(c["source"])
+                if overrides and c.get("id") in ("range-preflight", "execution-check"):
+                    # This test supplies an explicit tiny grid. The adaptive
+                    # selection/resume behaviour has its own independent tests.
+                    continue
                 if overrides and ("cfg = Config(" in source or source.startswith("RUN_ID =")):
                     namespace.update(overrides)
                     continue
@@ -156,7 +160,7 @@ class SavedRunTest(unittest.TestCase):
 
     def test_notebook_calculates_then_library_analyzes_without_training(self):
         self.execute_notebook("03-grid.ipynb", {
-            "MODE": "fresh", "cfg": self.cfg, "RUN_ID": "smoke", "RUN_DIR": self.run,
+            "MODE": "fresh", "cfg": self.cfg, "execution": {}, "monitor": {}, "RUN_ID": "smoke", "RUN_DIR": self.run,
             "BATCH_SIZE": 40, "M_VALIDATION": 40, "COLLECT_PAIRED": True,
         })
         with patch.object(adapter, "simulate_paths", side_effect=AssertionError("analysis simulates")),\

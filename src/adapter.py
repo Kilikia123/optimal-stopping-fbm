@@ -45,11 +45,14 @@ def simulate_paths(H: float, cfg: Config, seed: int) -> tuple[np.ndarray, np.nda
     Воспроизводимость: генератор авторов использует глобальный np.random,
     поэтому seed задаётся только так, а не через default_rng.
 
-    Возвращает B формы (M, n_fine+1) и dW формы (M, n_fine).
+    История и торговый блок образуют одну траекторию. Первый торговый
+    момент находится в столбце history_steps, шаг времени равен T/n_fine.
     """
     np.random.seed(seed)
     with silenced():
-        B, _dB, dW = FBM(cfg.n_fine, cfg.M_train, H, length=cfg.T, method=cfg.method).fbm()
+        steps = cfg.n_fine + cfg.history_steps
+        length = cfg.T + cfg.T * cfg.history_steps / cfg.n_fine
+        B, _dB, dW = FBM(steps, cfg.M_train, H, length=length, method=cfg.method).fbm()
     return B.T, dW.T
 
 
@@ -72,6 +75,10 @@ def drifted(B: np.ndarray, mu: float, cfg: Config) -> np.ndarray:
 
     X_t = mu * t + B^H_t. Дальше X идёт и в сигнатуры, и в payoff.
     """
+    if cfg.history_steps:
+        origin = cfg.history_steps
+        times = np.arange(-origin, cfg.n_fine + 1) * (cfg.T / cfg.n_fine)
+        return (B - B[:, origin:origin+1]) + mu * times
     return mu * cfg.times[None, :] + B
 
 

@@ -71,7 +71,9 @@ def load_run(run_dir: str | Path) -> tuple[Config, pd.DataFrame]:
         raise ValueError("Неожиданные столбцы nodes.csv")
     if nodes.duplicated(["H", "mu"]).any() or not nodes["config_hash"].eq(cfg.hash).all():
         raise ValueError("Дубликаты узлов или несовместимый config_hash")
-    if not nodes["H"].isin(cfg.H_grid).all() or not nodes["mu"].isin(cfg.mu_grid).all():
+    if not nodes["H"].isin(cfg.H_grid).all() or any(
+        not group.mu.isin(cfg.mu_values(h)).all() for h, group in nodes.groupby("H")
+    ):
         raise ValueError("Сохранённые узлы не соответствуют сеткам config.json")
     return cfg, nodes.sort_values(["H", "mu"]).reset_index(drop=True)
 
@@ -86,7 +88,7 @@ def run_grid(cfg: Config, run_dir: str | Path, progress=None) -> pd.DataFrame:
     _, saved = load_run(run_dir)
     done = set(zip(saved["H"], saved["mu"]))
     for H in cfg.H_grid:
-        missing = [mu for mu in cfg.mu_grid if (H, mu) not in done]
+        missing = [mu for mu in cfg.mu_values(H) if (H, mu) not in done]
         if not missing:
             continue
         paths = adapter.simulate_pair(float(H), cfg)

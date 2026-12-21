@@ -134,7 +134,7 @@ def audit_tuning_run(output):
             with np.load(markets[0], allow_pickle=False) as sample:
                 dimensions_ok = (
                     len(sample["starts"]) == months
-                    and len(sample["logp"]) == config.warmup + months * config.D + 1
+                    and len(sample["logp"]) == config.warmup_for(manifest.get("signature_window")) + months * config.D + 1
                 )
         rows.append(
             dict(

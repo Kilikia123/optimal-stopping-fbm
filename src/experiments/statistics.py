@@ -46,6 +46,8 @@ def _load_experiment_statistics(run_dir, confidence):
         state = json.loads(path.read_text())
         if state["identity"] != identity:
             raise ValueError("Checkpoint identity mismatch")
+        if state["H"] not in cfg.H_grid or state["mu"] not in cfg.mu_values(state["H"]):
+            raise ValueError("Unexpected node outside the declared grid")
         moments = Moments(**state["moments"])
         if moments.n >= 2:
             rows.append(
@@ -60,6 +62,7 @@ def _load_experiment_statistics(run_dir, confidence):
                     confidence,
                 )
             )
+            rows[-1]["p0"] = state.get("zero_count", moments.n * int(state["stopped_at_zero"])) / moments.n
     columns = [
         "H",
         "mu",
@@ -91,6 +94,7 @@ def _load_experiment_statistics(run_dir, confidence):
             "validation_mean",
             "excess",
         ]
+    columns.append("p0")
     nodes = pd.DataFrame(rows, columns=columns).sort_values(["H", "mu"]).reset_index(drop=True)
     nodes.attrs.update(
         expected_H=list(cfg.H_grid),
@@ -98,6 +102,8 @@ def _load_experiment_statistics(run_dir, confidence):
         family_size=manifest["family_size"],
         confidence=confidence,
     )
+    if cfg.mu_grid_by_h is not None:
+        nodes.attrs["expected_mu_by_h"] = {h: list(cfg.mu_values(h)) for h in cfg.H_grid}
     return manifest, nodes
 
 
@@ -129,6 +135,7 @@ def load_experiment(run_dir, epsilon=0.03, *, confidence=0.95):
         return manifest, nodes, pd.DataFrame()
     boundaries = []
     for h in cfg.H_grid:
+        mus = cfg.mu_values(h)
         view = nodes[nodes.H.eq(h)].sort_values("mu")
         for side in (1, 2):
             row = {
@@ -139,11 +146,11 @@ def load_experiment(run_dir, epsilon=0.03, *, confidence=0.95):
                 "estimate": None,
                 "mu_low": None,
                 "mu_high": None,
-                "window_low": min(cfg.mu_grid),
-                "window_high": max(cfg.mu_grid),
+                "window_low": min(mus),
+                "window_high": max(mus),
                 "status": "incomplete_test",
             }
-            if len(view) == len(cfg.mu_grid) and view.complete.all() and len(view) >= 2:
+            if len(view) == len(mus) and np.array_equal(view.mu, mus) and view.complete.all() and len(view) >= 2:
                 prefix = "" if side == 1 else "excess_"
                 row.update(
                     invert_band(

@@ -20,9 +20,9 @@ def point_boundaries(nodes, mu_grid, epsilon):
     mu_2: first node with V - mu*T <= eps after entering it. NaN when the
     transition is not enclosed by the grid or occurs more than once.
     """
-    expected = np.sort(np.asarray(mu_grid, dtype=float))
     rows = []
     for h, group in nodes.groupby("H"):
+        expected = np.sort(np.asarray(mu_grid[h] if isinstance(mu_grid, dict) else mu_grid, dtype=float))
         group = group.sort_values("mu")
         row = {"H": float(h), "mu1": np.nan, "mu2": np.nan, "mu1_status": "", "mu2_status": ""}
         complete = (
@@ -214,7 +214,9 @@ class Boundaries:
     @classmethod
     def from_run(cls, run_dir, epsilon, label=None):
         manifest, nodes, _ = load_experiment(run_dir, epsilon=None)
-        frame = point_boundaries(nodes, manifest["config"]["mu_grid"], epsilon)
+        from experiments.configuration import _cfg
+        cfg = _cfg(manifest)
+        frame = point_boundaries(nodes, cfg.mu_grid_by_h if cfg.mu_grid_by_h is not None else cfg.mu_grid, epsilon)
         return cls.from_frame(frame, epsilon, Path(run_dir).name if label is None else label)
 
     @classmethod

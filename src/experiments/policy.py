@@ -2,9 +2,31 @@
 
 from dataclasses import dataclass
 
+import iisignature
 import numpy as np
 
 import adapter
+
+
+def rolling_signatures(X, cfg):
+    """Local (time, price) signatures at days 0..D-1, including both endpoints."""
+    width = cfg.history_steps
+    step = cfg.n_fine // cfg.n_exercise
+    if not width or X.ndim != 2 or X.shape[1] != width + cfg.n_fine + 1:
+        raise ValueError("Expected complete prehistory and trading block")
+    features = np.ones((len(X), cfg.n_exercise, cfg.sig_dim))
+    # Only the final signature of each window is needed. Reuse a single batch buffer.
+    path = np.empty((len(X), width + 1, 2))
+    path[:, :, 0] = np.arange(width + 1) * (cfg.T / cfg.n_fine)
+    for day in range(cfg.n_exercise):
+        begin = day * step
+        path[:, :, 1] = X[:, begin:begin + width + 1]
+        features[:, day, 1:] = iisignature.sig(path, cfg.K)
+    return features
+
+
+def hold_rewards(B, mu, cfg):
+    return B[:, -1] - B[:, cfg.history_steps] + mu * cfg.T
 
 
 @dataclass
@@ -12,6 +34,7 @@ class FixedPolicy:
     coefficients: np.ndarray
     intercepts: np.ndarray
     stopped_at_zero: bool
+    signature_window: int | None = None
 
     def decide(self, X, cfg):
         """Exercise-date index 0..n_exercise-1 chosen by the rule on each path.
@@ -19,9 +42,20 @@ class FixedPolicy:
         X is the observed normalised path mu*t + B^H_t on the fine grid, shape
         (M, n_fine+1). The rule stops at the first date where the fitted
         continuation value does not exceed the payoff; the last date is forced.
-        The t=0 choice (``stopped_at_zero``) is not applied here.
+        For rolling policies X includes prehistory and -1 denotes a day-zero stop.
+        The legacy unconditional flag is applied by the caller.
         """
         X = np.asarray(X, dtype=float)
+        if self.signature_window != cfg.signature_window:
+            raise ValueError("Policy and configuration use different signature windows")
+        if self.signature_window is not None:
+            if (self.coefficients.shape != (cfg.n_exercise, cfg.sig_dim)
+                    or self.intercepts.shape != (cfg.n_exercise,)):
+                raise ValueError("Invalid rolling policy shape")
+            features = rolling_signatures(X, cfg)
+            gain = np.einsum("mjd,jd->mj", features, self.coefficients) + self.intercepts
+            stop = gain <= 0
+            return np.where(stop.any(axis=1), stop.argmax(axis=1), cfg.n_exercise) - 1
         if X.ndim != 2 or X.shape[1] != cfg.n_fine + 1:
             raise ValueError(f"X must have shape (M, {cfg.n_fine + 1})")
         if self.coefficients.shape != (cfg.n_exercise - 1, cfg.sig_dim):
@@ -38,14 +72,20 @@ class FixedPolicy:
         return index
 
     def rewards(self, B, mu, cfg):
+        return self.evaluate(B, mu, cfg)[0]
+
+    def evaluate(self, B, mu, cfg):
+        """Return pathwise rewards and exercise days, including day zero."""
         if self.stopped_at_zero:
-            return np.zeros(len(B))
+            return np.zeros(len(B)), np.zeros(len(B), dtype=int)
         X = adapter.drifted(B, mu, cfg)
-        index = self.decide(X, cfg)
-        return X[np.arange(len(B)), cfg.exercise_index[index]]
+        days = self.decide(X, cfg) + 1
+        columns = cfg.history_steps + days * (cfg.n_fine // cfg.n_exercise)
+        return X[np.arange(len(B)), columns], days
 
     def to_dict(self):
         return {
+            **({"signature_window": self.signature_window} if self.signature_window else {}),
             "coefficients": self.coefficients.tolist(),
             "intercepts": self.intercepts.tolist(),
             "stopped_at_zero": self.stopped_at_zero,
@@ -54,7 +94,8 @@ class FixedPolicy:
     @classmethod
     def from_dict(cls, d):
         return cls(
-            np.asarray(d["coefficients"]), np.asarray(d["intercepts"]), bool(d["stopped_at_zero"])
+            np.asarray(d["coefficients"]), np.asarray(d["intercepts"]), bool(d["stopped_at_zero"]),
+            d.get("signature_window"),
         )
 
 

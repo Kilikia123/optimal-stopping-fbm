@@ -19,6 +19,10 @@ def _classification(result, boundaries):
 def validate_saved_results(result, selection):
     """Do not show results of another configuration under the frozen label."""
     c = selection.candidate
+    window = getattr(selection, "signature_window", None)
+    if window or "signature_window" in result:
+        if "signature_window" not in result or not result.signature_window.eq(window or 0).all():
+            raise ValueError("Saved signature window differs from frozen selection")
     for key, value in [
         ("window_H", c.H),
         ("window_a", c.drift),

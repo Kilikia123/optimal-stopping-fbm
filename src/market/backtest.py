@@ -24,16 +24,22 @@ class BlockDecision:
 
 def normalised_path(logp_block, sigma, cfg, D):
     """(ln P_k - ln P_0) / sigma, linearly interpolated to the fine grid of cfg."""
-    x = (np.asarray(logp_block, dtype=float) - logp_block[0]) / sigma
-    block_times = np.arange(D + 1) / D * cfg.T
+    w = cfg.signature_window or 0
+    if len(logp_block) != w + D + 1:
+        raise ValueError("Missing price history for the policy window")
+    x = (np.asarray(logp_block, dtype=float) - logp_block[w]) / sigma
     if cfg.n_fine == D:
         return x[None, :]
-    return np.interp(cfg.times, block_times, x)[None, :]
+    steps = np.arange(-cfg.history_steps, cfg.n_fine + 1) * (D / cfg.n_fine)
+    return np.interp(steps, np.arange(-w, D + 1), x)[None, :]
 
 
 def decide_block(logp_block, est, bank, boundaries, values=None):
     """Regime, action and selling day for one block under the model."""
-    D = len(logp_block) - 1
+    w = (bank.cfg.signature_window or 0) if bank is not None else 0
+    D = len(logp_block) - 1 - w
+    if bank is not None and bank.cfg.n_exercise != D:
+        raise ValueError("Expected the signature history followed by one complete trading block")
     regime = boundaries.regime(est.H, est.mu)
     node_H, node_mu = bank.nearest_node(est.H, est.mu) if bank is not None else (np.nan, np.nan)
     V_hat = values.value(est.H, est.mu) if values is not None else np.nan
@@ -43,14 +49,14 @@ def decide_block(logp_block, est, bank, boundaries, values=None):
         return BlockDecision(regime, HOLD, D, node_H, node_mu, V_hat, False)
     if bank is None:
         raise ValueError("A PolicyBank is required for the middle regime")
-    if bank.cfg.n_exercise != D:
-        raise ValueError(f"Policy bank has n_exercise={bank.cfg.n_exercise}, block has D={D}")
     node_H, node_mu, policy = bank.nearest(est.H, est.mu)
     if policy.stopped_at_zero:
         return BlockDecision(regime, CASH, 0, node_H, node_mu, V_hat, True)
     X = normalised_path(logp_block, est.sigma, bank.cfg, D)
     j = int(policy.decide(X, bank.cfg)[0])
-    tau_day = int(round(bank.cfg.exercise_times[j] / bank.cfg.T * D))
+    tau_day = j + 1
+    if tau_day == 0:
+        return BlockDecision(regime, CASH, 0, node_H, node_mu, V_hat, True)
     return BlockDecision(regime, POLICY, tau_day, node_H, node_mu, V_hat, False)
 
 
@@ -80,14 +86,16 @@ def run_backtest(
     logp = np.asarray(logp, dtype=float)
     if estimation_windows is not None:
         window = estimation_windows.warmup
+    w = (bank.cfg.signature_window or 0) if bank is not None else 0
+    warmup = max(window, w)
     if blocks is None:
-        blocks = month_blocks(len(logp), D, warmup=window)
+        blocks = month_blocks(len(logp), D, warmup=warmup)
     if not len(blocks):
         raise ValueError("No complete blocks after the warm-up window")
     frame = block_frame(dates, blocks)
     rows = []
     for n, (start, end) in enumerate(blocks):
-        if start < window or end != start + D or end >= len(logp):
+        if start < warmup or end != start + D or end >= len(logp):
             raise ValueError("Invalid blocks or insufficient estimation history")
         est = estimate(
             logp[start - window : start + 1],
@@ -97,7 +105,7 @@ def run_backtest(
             **hurst_kwargs,
         )
         block = logp[start : end + 1]
-        decision = decide_block(block, est, bank, boundaries, values)
+        decision = decide_block(logp[start-w : end+1], est, bank, boundaries, values)
         bh = float(block[-1] - block[0])
         best = int(np.argmax(block - block[0]))
         row = {
@@ -108,6 +116,7 @@ def run_backtest(
             "node_H": decision.node_H,
             "node_mu": decision.node_mu,
             "stopped_at_zero": decision.stopped_at_zero,
+            "signature_window": w,
             "V_hat": decision.V_hat,
             "r_model": _reward(block, decision.tau_day, cost),
             "r_regimes_only": _reward(block, 0 if decision.regime == CASH else D, cost),

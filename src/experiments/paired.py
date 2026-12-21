@@ -10,7 +10,7 @@ import pandas as pd
 import adapter
 from experiments.configuration import _cfg
 from experiments.moments import Moments
-from experiments.policy import FixedPolicy
+from experiments.policy import FixedPolicy, hold_rewards
 from infrastructure.identity import dependency_versions, digest, node_key
 from infrastructure.provenance import implementation_fingerprint
 from infrastructure.storage import atomic_json
@@ -33,7 +33,7 @@ def _paired_source(directory, h, mu, identity, cfg):
 def paired_rewards(policy, B, mu, cfg):
     """Strategy reward and its pathwise difference from holding to T."""
     reward = policy.rewards(B, mu, cfg)
-    return reward, reward - (B[:, -1] + mu * cfg.T)
+    return reward, reward - hold_rewards(B, mu, cfg)
 
 
 def run_paired_evaluation(run_dir, *, H_values=None, batch_size=None, progress=None):
@@ -74,7 +74,7 @@ def run_paired_evaluation(run_dir, *, H_values=None, batch_size=None, progress=N
     replay_id = digest(replay)
     for h in hs:
         B = None
-        for mu in cfg.mu_grid:
+        for mu in cfg.mu_values(h):
             artifact, source, source_hash = _paired_source(directory, h, mu, identity, cfg)
             if "paired_moments" in source and source["paired_moments"]["n"] == cfg.M_test:
                 if progress:
@@ -154,6 +154,8 @@ def _attach_paired_statistics(directory, manifest, nodes, confidence):
         state = json.loads(file.read_text())
         if state["identity"] != source_identity:
             raise ValueError("Inline paired source identity mismatch")
+        if state["H"] not in cfg.H_grid or state["mu"] not in cfg.mu_values(state["H"]):
+            raise ValueError("Unexpected paired node")
         if "paired_moments" not in state:
             continue
         inline_seen = True
@@ -190,7 +192,7 @@ def _attach_paired_statistics(directory, manifest, nodes, confidence):
         state = json.loads(file.read_text())
         if state["identity"] != replay_id:
             raise ValueError("Paired checkpoint identity mismatch")
-        if state["H"] not in cfg.H_grid or state["mu"] not in cfg.mu_grid:
+        if state["H"] not in cfg.H_grid or state["mu"] not in cfg.mu_values(state["H"]):
             raise ValueError("Unexpected paired node")
         _, _, source_hash = _paired_source(directory, state["H"], state["mu"], source_identity, cfg)
         if state["source_hash"] != source_hash:

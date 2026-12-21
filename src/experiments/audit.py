@@ -60,7 +60,7 @@ def prepare_audit(source_dir, audit_dir, settings=AuditConfig()):
     selected, windows = {}, []
     for h in cfg.H_grid:
         group = nodes[nodes.H.eq(h)].sort_values("mu")
-        complete = len(group) == len(cfg.mu_grid)
+        complete = len(group) == len(cfg.mu_values(h))
         boundary = None
         if complete:
             boundary = boundaries_from_scan(

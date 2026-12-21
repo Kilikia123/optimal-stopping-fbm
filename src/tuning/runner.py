@@ -46,7 +46,10 @@ def _stage(stage, selected, frames, config, bank, output, progress):
                             with np.load(cache_path, allow_pickle=False) as saved:
                                 data = {k: saved[k] for k in saved.files}
                         else:
-                            data = synthetic_market(config, stage, world, replicate, months)
+                            data = synthetic_market(
+                                config, stage, world, replicate, months,
+                                signature_window=bank.cfg.signature_window,
+                            )
                             atomic_npz(cache_path, data)
                         clip = (
                             max(H_MIN, float(bank.H_grid[0])),

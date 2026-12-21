@@ -50,13 +50,16 @@ class DecisionCache:
 
     def rewards(self, est, boundary):
         starts = self.data["starts"]
+        w = self.bank.cfg.signature_window or 0
+        if np.any(starts < w):
+            raise ValueError("Insufficient warmup for the signature window")
         cash = est["mu"] <= boundary.mu1_at(est["H"])
         hold = (~cash) & (est["mu"] >= boundary.mu2_at(est["H"]))
         tau = np.where(hold, self.D, 0)
         groups = {}
         keys = {}
         for i in np.flatnonzero(~cash & ~hold):
-            node = self.bank.nearest_node(est["H"][i], est["mu"][i])
+            node = self.bank.policy_node(est["H"][i], est["mu"][i])
             key = (int(i), float(est["sigma"][i]), *node)
             keys[i] = key
             if key in self.cache:
@@ -71,7 +74,7 @@ class DecisionCache:
                 x = np.concatenate(
                     [
                         normalised_path(
-                            self.data["logp"][starts[i] : starts[i] + self.D + 1],
+                            self.data["logp"][starts[i] - w : starts[i] + self.D + 1],
                             est["sigma"][i],
                             self.bank.cfg,
                             self.D,
@@ -79,10 +82,7 @@ class DecisionCache:
                         for i in ids
                     ]
                 )
-                decisions = policy.decide(x, self.bank.cfg)
-                days = np.rint(
-                    self.bank.cfg.exercise_times[decisions] / self.bank.cfg.T * self.D
-                ).astype(int)
+                days = policy.decide(x, self.bank.cfg) + 1
             for i, day in zip(ids, days):
                 self.cache[keys[i]] = int(day)
                 tau[i] = day

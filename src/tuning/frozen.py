@@ -30,6 +30,7 @@ def _experiment_identity(bank, config):
     return dict(
         schema_version=1,
         source_identity=bank.identity,
+        signature_window=bank.cfg.signature_window,
         policy_hash=_policy_hash(bank),
         python=platform.python_version(),
         config=asdict(config),
@@ -52,6 +53,7 @@ def freeze_selection(output, bank, manifest, candidate, frame):
         candidate=asdict(candidate),
         candidate_id=candidate.key,
         D=bank.D,
+        signature_window=bank.cfg.signature_window,
         confidence=manifest["config"]["confidence"],
         cost=0.0,
         boundary_file="frozen_boundaries.csv",
@@ -80,6 +82,7 @@ class FrozenSelection:
     run_dir: Path
     D: int
     identity: str
+    signature_window: int | None = None
 
     @property
     def windows(self):
@@ -129,7 +132,8 @@ def load_frozen_selection(path, *, run_dir=None):
         raise ValueError("Frozen experiment manifest changed")
     directory = Path(frozen["run_dir"]) if run_dir is None else Path(run_dir)
     bank = PolicyBank(directory)
-    if bank.identity != frozen["source_identity"] or bank.D != frozen["D"]:
+    if (bank.identity != frozen["source_identity"] or bank.D != frozen["D"]
+            or bank.cfg.signature_window != frozen.get("signature_window")):
         raise ValueError("Frozen selection belongs to another policy bank")
     try:
         config = TuningConfig(**manifest["config"])
@@ -160,4 +164,5 @@ def load_frozen_selection(path, *, run_dir=None):
         directory,
         bank.D,
         bank.identity,
+        bank.cfg.signature_window,
     )

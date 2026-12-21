@@ -51,9 +51,20 @@ def relative_boundaries(nodes, *, T, alpha=0.2, confidence=0.95, gain_mode="lega
         or not nodes.mu.isin(mus).all()
     ):
         raise ValueError("Invalid expected grids")
-    family = max(len(hs) * len(mus), len(nodes), 1)
+    grid_by_h = nodes.attrs.get("expected_mu_by_h")
+    if grid_by_h is None:
+        grid_by_h = {h: mus for h in hs}
+    grid_by_h = {float(h): np.asarray(values, dtype=float) for h, values in grid_by_h.items()}
+    if set(grid_by_h) != set(hs) or any(
+        not np.isfinite(values).all() or np.any(np.diff(values) <= 0)
+        for values in grid_by_h.values()
+    ) or any(not group.mu.isin(grid_by_h[h]).all() for h, group in nodes.groupby("H")):
+        raise ValueError("Invalid expected per-H grids")
+    family = max(sum(len(v) for v in grid_by_h.values()), len(nodes),
+                 nodes.attrs.get("family_size", 1), 1)
     rows = []
     for h in hs:
+        mus = grid_by_h[h]
         row = dict(
             H=float(h),
             alpha=alpha,

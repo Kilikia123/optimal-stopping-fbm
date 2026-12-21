@@ -125,10 +125,10 @@ def evaluate_actions(logp, dates, result, *, bank, selection, progress=None):
         if policy.stopped_at_zero:
             day = 0
         else:
-            block = logp[starts[i] : ends[i] + 1]
+            w = bank.cfg.signature_window or 0
+            block = logp[starts[i] - w : ends[i] + 1]
             x = normalised_path(block, float(row.sigma), bank.cfg, D)
-            j = int(policy.decide(x, bank.cfg)[0])
-            day = int(round(bank.cfg.exercise_times[j] / bank.cfg.T * D))
+            day = int(policy.decide(x, bank.cfg)[0]) + 1
         reward = float(logp[starts[i] + day] - logp[starts[i]])
         if row.regime == "policy" and (
             day != int(row.tau_day)
@@ -137,7 +137,7 @@ def evaluate_actions(logp, dates, result, *, bank, selection, progress=None):
             raise ValueError("Policy-region decision does not reproduce the original backtest")
         policy_rewards.append(reward)
         policy_days.append(day)
-        stopped_zero.append(bool(policy.stopped_at_zero))
+        stopped_zero.append(day == 0)
         if progress:
             progress(i + 1, len(rows))
     rows["r_cash"] = 0.0

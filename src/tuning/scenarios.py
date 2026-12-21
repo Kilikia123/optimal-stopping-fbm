@@ -29,8 +29,9 @@ def simulation_seed(config, stage, scenario, replicate, role="noise"):
     return int(digest(["synthetic-tuning-v1", config.seed, stage, source, replicate, role])[:8], 16)
 
 
-def synthetic_market(config, stage, scenario, replicate, months):
-    n = config.warmup + months * config.D
+def synthetic_market(config, stage, scenario, replicate, months, *, signature_window=None):
+    warmup = config.warmup_for(signature_window)
+    n = warmup + months * config.D
     base = simulate_log_prices(
         0.0,
         1.0,
@@ -54,6 +55,6 @@ def synthetic_market(config, stage, scenario, replicate, months):
         logp=np.r_[0.0, np.cumsum(returns)],
         true_a=drift,
         true_sigma=sigma,
-        starts=np.arange(config.warmup, n, config.D),
+        starts=np.arange(warmup, n, config.D),
         H=np.array(scenario["H"]),
     )

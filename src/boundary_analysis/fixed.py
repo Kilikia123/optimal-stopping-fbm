@@ -37,7 +37,7 @@ def scan(H: float, cfg: Config, progress=None) -> list[NodeResult]:
     """
     paths = adapter.simulate_pair(H, cfg)
     out = []
-    for mu in cfg.mu_grid:
+    for mu in cfg.mu_values(H):
         res = value_at(float(mu), H, cfg, paths=paths)
         out.append(res)
         if progress is not None:

@@ -41,6 +41,20 @@ def value_at(mu: float, H: float, cfg: Config, paths: dict | None = None) -> Nod
     if paths is None:
         paths = adapter.simulate_pair(H, cfg)
 
+    if cfg.signature_window is not None:
+        from experiments.training import train_policy
+
+        policy = train_policy(paths["B_train"], mu, cfg, batch_size=2000)
+        rewards, days = policy.evaluate(paths["B_test"], mu, cfg)
+        mean = float(rewards.mean())
+        return NodeResult(
+            H=H, mu=mu, V=mean, V_raw=mean,
+            SE=float(rewards.std(ddof=1) / np.sqrt(len(rewards))),
+            p0=float(np.mean(days == 0)), p1=float(np.mean(days == cfg.n_exercise)),
+            E_tau=float(days.mean() * cfg.T / cfg.n_exercise),
+            stopped_at_zero=False, config_hash=cfg.hash,
+        )
+
     X_tr = adapter.drifted(paths["B_train"], mu, cfg)
     X_te = adapter.drifted(paths["B_test"], mu, cfg)
 
