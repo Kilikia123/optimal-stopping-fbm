@@ -44,7 +44,7 @@ def plot_performance(result, title=""):
     regimes = result.regime.to_numpy()
     edges = np.r_[0, np.flatnonzero(regimes[1:] != regimes[:-1]) + 1, len(regimes)]
     decisions = pd.to_datetime(result.decision_date)
-    for a, b in zip(edges[:-1], edges[1:]):
+    for a, b in zip(edges[:-1], edges[1:], strict=True):
         axes[2].fill_between(
             [decisions.iloc[a], dates.iloc[b - 1]], 0, 1, color=COLORS[regimes[a]], alpha=0.85, lw=0
         )
@@ -61,41 +61,53 @@ def plot_performance(result, title=""):
     return fig
 
 
-def plot_parameters(result, *, windows, intervals=None, title=""):
+def plot_parameters(
+    result, *, windows, intervals=None, title="", drift_title=None, include_h=True,
+    interval_label="Бутстрэп-интервал на выбранную дату", interval_band=False,
+):
     """H, drift a, sigma and normalized drift; alpha itself is fixed."""
     dates = pd.to_datetime(result.decision_date)
     entries = [
         ("H", f"Ĥ — память, окно {windows.H} дней", "#2869ac", 0.5),
-        ("a", f"â — снос за блок, окно {windows.drift} дней", "#9065a8", 0),
+        ("a", drift_title or f"â — снос за блок, окно {windows.drift} дней", "#9065a8", 0),
         ("sigma", f"σ̂ — масштаб за блок, окно {windows.sigma} дней", "#219176", None),
         ("mu", "μ̂ = â / σ̂ — нормированный снос", "#df713e", 0),
     ]
-    fig, axes = plt.subplots(4, 1, figsize=(13, 11), sharex=True, layout="constrained")
-    for ax, (key, label, color, reference) in zip(axes, entries):
-        ax.plot(dates, result[key], color=color, linewidth=1.0, label="Точечная оценка")
+    if not include_h:
+        entries = entries[1:]
+    fig, axes = plt.subplots(len(entries), 1, figsize=(13, 2.75 * len(entries)), sharex=True, layout="constrained")
+    for ax, (key, label, color, reference) in zip(axes, entries, strict=True):
+        ax.plot(
+            dates, result[key], color=color, linewidth=1.0, label="Точечная оценка",
+            marker="o" if len(dates) == 1 else None,
+        )
         if intervals is not None and not intervals.empty:
             required = {"decision_date", f"{key}_low", f"{key}_high"}
             if required <= set(intervals):
-                ax.vlines(
-                    pd.to_datetime(intervals.decision_date),
-                    intervals[f"{key}_low"],
-                    intervals[f"{key}_high"],
-                    color=color,
-                    alpha=0.25,
-                    linewidth=1.0,
-                    label="Бутстреп-интервал в выбранную дату",
-                )
+                anchors = pd.to_datetime(intervals.decision_date)
+                low, high = intervals[f"{key}_low"], intervals[f"{key}_high"]
+                if not interval_band or len(anchors) == 1:
+                    ax.vlines(anchors, low, high, color=color, alpha=0.42, lw=1.2, label=interval_label)
+                else:
+                    ax.fill_between(anchors, low, high, color=color, lw=0, alpha=0.14, label=interval_label)
+                    for bound in (low, high):
+                        ax.scatter(anchors, bound, s=6, color=color, alpha=0.45, edgecolors="none")
         if reference is not None:
             ax.axhline(reference, color="#62666c", lw=0.8, ls="--")
         if key in ("a", "sigma"):
             ax.yaxis.set_major_formatter(PercentFormatter(1))
         ax.set(ylabel=key, title=label)
+        if interval_band:
+            ax.margins(x=0.02)
         _style(ax)
     axes[0].legend(frameon=False, ncol=2, fontsize=9)
     axes[-1].set_xlabel("Дата")
     if title:
         fig.suptitle(title, fontsize=13)
-    _time(axes[-1])
+    if len(dates) == 1:
+        axes[-1].set_xticks(dates, dates.dt.strftime("%d.%m.%Y"))
+    else:
+        _time(axes[-1])
     return fig
 
 
@@ -127,6 +139,10 @@ def plot_boundary_diagnostics(result, boundaries):
         (2, boundaries.mu2, "#df713e", "μ₂(H)"),
     ):
         status = boundaries.statuses.get(side, np.full(len(boundaries.H), "fitted"))
+        recovered = (np.asarray(status) == "fitted_recovered") & (boundaries.H >= xmin) & (boundaries.H <= xmax)
+        if recovered.any():
+            plane.scatter(boundaries.H[recovered], values[recovered], s=40, marker="^",
+                          color=color, zorder=5, label=f"μ{side} · повторные пересечения")
         first = True
         for i in range(len(boundaries.H) - 1):
             x0 = max(xmin, boundaries.H[i])
@@ -148,32 +164,36 @@ def plot_boundary_diagnostics(result, boundaries):
         plane.text(
             0.02,
             0.02,
-            "Пунктир: интерполяция / нет ограниченного интервала",
+            "Пунктир обозначает интерполяцию или отсутствие ограниченного интервала",
             transform=plane.transAxes,
             fontsize=8,
             color="#555555",
-            bbox=dict(facecolor="white", edgecolor="none", alpha=0.8),
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
         )
     dates = pd.to_datetime(result.decision_date)
     counts = pd.Series(labels).value_counts().reindex(COLORS, fill_value=0)
+    dense = len(result) > 2500
     for key, color in COLORS.items():
         mask = labels == key
         plane.scatter(
             result.H[mask],
             result.mu[mask],
-            s=13,
+            s=5 if dense else 13,
             color=color,
-            alpha=0.6,
+            alpha=0.38 if dense else 0.6,
             label=f"{LABELS[key]}: {counts[key]} ({counts[key]/len(result):.1%})",
             edgecolors="none",
         )
-        history.scatter(dates[mask], result.mu[mask], s=10, color=color, zorder=3)
+        history.scatter(
+            dates[mask], result.mu[mask], s=4 if dense else 10, color=color,
+            alpha=0.75 if dense else 1, linewidths=0, zorder=3,
+        )
     plane.set(
         xlabel="Оценка H",
         ylabel="Оценка μ",
         xlim=(xmin, xmax),
         ylim=(ymin, ymax),
-        title="Каждый блок — точка; цвет показывает выбранный режим",
+        title="Каждая точка показывает режим одного блока",
     )
     plane.legend(frameon=False, fontsize=9, loc="best")
     proportions = counts / len(result)
@@ -183,7 +203,7 @@ def plot_boundary_diagnostics(result, boundaries):
         yticklabels=list(LABELS.values()),
         xlim=(0, max(0.7, proportions.max() * 1.3)),
         xlabel="Доля всех блоков",
-        title=f"Сколько блоков в каждой области: N = {len(result)}",
+        title=f"Распределение по режимам   ·   N = {len(result)}",
     )
     shares.invert_yaxis()
     shares.xaxis.set_major_formatter(PercentFormatter(1))
@@ -201,7 +221,10 @@ def plot_boundary_diagnostics(result, boundaries):
     history.legend(frameon=False, fontsize=9, ncol=3)
     for ax in (plane, shares, history):
         _style(ax)
-    _time(history)
+    if len(dates) == 1:
+        history.set_xticks(dates, dates.dt.strftime("%d.%m.%Y"))
+    else:
+        _time(history)
     return fig
 
 
@@ -222,26 +245,32 @@ def plot_regime_shares(result):
             width=0.7,
         )
         for i, v in enumerate(heights):
-            if v > 0.09:
-                ax.text(
-                    i,
-                    bottom[i] + v / 2,
-                    f"{v:.0%}",
-                    ha="center",
-                    va="center",
-                    fontsize=9,
-                    color="white",
-                )
+            if v <= 0:
+                continue
+            center = bottom[i] + v / 2
+            if v >= 0.06:
+                ink = "#412c04" if key == "policy" else "white"
+                ax.text(i, center, f"{v:.1%}", ha="center", va="center", fontsize=9, color=ink)
+                continue
+            # At most two small segments can share an edge. Label them on opposite sides.
+            side = -1 if key == "policy" else 1
+            ax.annotate(
+                f"{v:.1%}", xy=(i + side * 0.34, center),
+                xytext=(i + side * 0.41, np.clip(center, 0.04, 0.96)),
+                ha="right" if side < 0 else "left", va="center", fontsize=9, color="#31455a",
+                arrowprops=dict(arrowstyle="-", color=COLORS[key], lw=1.2, shrinkA=0, shrinkB=0),
+            )
         bottom += heights
     ax.set(
+        xlim=(-0.70, len(table) - 0.30),
         xticks=range(len(table)),
-        xticklabels=[f"{y}-е\nn={n}" for y, n in zip(table.index, table.sum(axis=1))],
+        xticklabels=[f"{y}-е\nn={n}" for y, n in zip(table.index, table.sum(axis=1), strict=True)],
         ylabel="Доля блоков",
         ylim=(0, 1),
         title="Как распределение режимов менялось по десятилетиям",
     )
     ax.yaxis.set_major_formatter(PercentFormatter(1))
-    ax.legend(ncol=3, frameon=False, loc="upper center", bbox_to_anchor=(0.5, 1.16))
+    ax.legend(ncol=3, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.13))
     _style(ax)
     return fig
 

@@ -30,9 +30,6 @@ class RangeSearchConfig:
     limit: float = 64.0
     margin: float = 0.5
     dense_step: float = 0.01
-    theory_h: tuple = (0.5, 0.90, 0.96, 0.98)
-    theory_min: float = -2.5
-    theory_max: float = 3.0
 
     def __post_init__(self):
         values = (
@@ -43,8 +40,6 @@ class RangeSearchConfig:
             self.limit,
             self.margin,
             self.dense_step,
-            self.theory_min,
-            self.theory_max,
         )
         if (
             not np.isfinite(values).all()
@@ -54,7 +49,6 @@ class RangeSearchConfig:
             or not all(0 < a < 1 for a in self.alphas)
             or not -self.limit <= self.initial_min < 0 < self.initial_max <= self.limit
             or min(self.pilot_step, self.expansion, self.dense_step, self.margin) <= 0
-            or not self.theory_min < 0 < self.theory_max
         ):
             raise ValueError("Invalid adaptive range search settings")
         for value in (self.initial_min, self.initial_max, self.expansion, self.limit):
@@ -125,8 +119,6 @@ def grids_from_boundaries(frames, settings):
         neighbours = slice(max(0, i - 1), min(len(hs), i + 2))
         lower = min(f.iloc[neighbours].mu1_low.min() for f in frames) - settings.margin
         upper = max(f.iloc[neighbours].mu2_high.max() for f in frames) + settings.margin
-        if any(np.isclose(h, value) for value in settings.theory_h):
-            lower, upper = min(lower, settings.theory_min), max(upper, settings.theory_max)
         grids[float(h)] = _grid(min(lower, 0), max(upper, 0), settings.dense_step)
     return grids
 

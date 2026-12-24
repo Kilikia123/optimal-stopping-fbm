@@ -189,13 +189,13 @@ class PilotTests(unittest.TestCase):
         row=dict(H=.3,alpha=.05,epsilon=.05,mu1_status='localized_grid',mu2_status='expand_window')
         self.assertEqual(expansion_sides(pd.DataFrame([row]),nodes),(False,True))
 
-    def test_envelopes_neighbours_round_outward_and_keep_theory_window(self):
+    def test_envelopes_neighbours_round_outward_at_every_h(self):
         cfg=Config(H_grid=(.3,.5,.7),mu_grid=tuple(np.arange(-3.,3.01,.25)))
         frame=fit_monotone_boundaries(relative_boundaries(ideal_nodes(cfg),T=1.,alpha=.1,gain_mode='paired'))
         settings=RangeSearchConfig(dense_step=.01)
         grids=grids_from_boundaries([frame],settings)
-        self.assertLessEqual(min(grids[.5]),-2.5)
-        self.assertGreaterEqual(max(grids[.5]),3.)
+        self.assertAlmostEqual(min(grids[.5]), np.floor((frame.mu1_low.min() - .5) * 100) / 100)
+        self.assertAlmostEqual(max(grids[.5]), np.ceil((frame.mu2_high.max() + .5) * 100) / 100)
         self.assertGreaterEqual(max(grids[.3]),frame.mu2_high.max()+.5-1e-10)
         for grid in grids.values():
             self.assertIn(0.,grid)

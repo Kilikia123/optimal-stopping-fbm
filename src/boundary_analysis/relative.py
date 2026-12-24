@@ -7,13 +7,42 @@ from scipy.stats import t
 from boundary_analysis.inversion import invert_band
 
 
-def relative_boundaries(nodes, *, T, alpha=0.2, confidence=0.95, gain_mode="legacy"):
+def _resolve_repeated(mus, residual, lower, upper, side, reference_low):
+    """Check that the signs certified by the band admit one threshold crossing.
+
+    This does not establish monotonicity of the underlying reward. Keep the
+    same grid extrema as invert_band, without sorting or smoothing the data.
+    """
+    inside = upper <= 0
+    outside = lower > 0
+    first, last = (inside, outside) if side == 1 else (outside, inside)
+    if reference_low <= 0:
+        return "insufficient_precision", None
+    if not (first[0] and last[-1]):
+        return "uncertain_endpoints", None
+    if np.flatnonzero(first)[-1] >= np.flatnonzero(last)[0]:
+        return "conflicting_signs", None
+    extreme = np.max if side == 1 else np.min
+    definite = float(extreme(mus[inside]))
+    possible = float(extreme(mus[~outside]))
+    return "compatible", dict(
+        status="localized_grid",
+        estimate=float(extreme(mus[residual <= 0])),
+        mu_low=min(definite, possible),
+        mu_high=max(definite, possible),
+    )
+
+
+def relative_boundaries(nodes, *, T, alpha=0.2, confidence=0.95, gain_mode="legacy",
+                        resolve_repeats=False):
     """Invert V <= alpha*V(0) and V-mu*T <= alpha*V(0).
 
     Expected grids are taken from loader-provided DataFrame.attrs; without them
     the union of supplied nodes defines the grid. Intervals enclose grid extrema;
     one adjacent cell is added for a continuous monotone crossing. No covariance
     estimate is needed: all comparisons use one Bonferroni coverage event.
+    With resolve_repeats, retain the original crossing diagnostics and only
+    recover extrema compatible with a single transition of certified signs.
     """
     if (
         not np.isfinite([T, alpha, confidence]).all()
@@ -156,9 +185,19 @@ def relative_boundaries(nodes, *, T, alpha=0.2, confidence=0.95, gain_mode="lega
                     )
                     lower[zero], upper[zero] = (1 - alpha) * low[zero], (1 - alpha) * high[zero]
                 result = invert_band(mus, residual, lower, upper, 0.0, side)
+                if resolve_repeats:
+                    row[f"mu{side}_crossings"] = int(np.count_nonzero(np.diff(residual <= 0)))
+                    if result["status"] == "multiple_transitions":
+                        row[f"mu{side}_original_status"] = result["status"]
+                        check, recovered = _resolve_repeated(
+                            mus, residual, lower, upper, side, reference_low
+                        )
+                        row[f"mu{side}_band_check"] = check
+                        if recovered is not None:
+                            result = recovered
                 row[f"mu{side}_status"] = result["status"]
                 # A point crossing can exist even when the band cannot locate it.
-                # Require an enclosed single transition, not an edge extremum.
+                # Require the point estimate to be bracketed by the endpoints.
                 inside = residual <= 0
                 enclosed_point = (
                     (inside[0] and not inside[-1]) if side == 1 else (not inside[0] and inside[-1])
@@ -176,6 +215,11 @@ def relative_boundaries(nodes, *, T, alpha=0.2, confidence=0.95, gain_mode="lega
                     else:
                         lo = mus[max(np.searchsorted(mus, lo) - 1, 0)]
                     row[f"mu{side}_low"], row[f"mu{side}_high"] = float(lo), float(hi)
+        if resolve_repeats:
+            for side in (1, 2):
+                row.setdefault(f"mu{side}_original_status", row[f"mu{side}_status"])
+                row.setdefault(f"mu{side}_crossings", None)
+                row.setdefault(f"mu{side}_band_check", "not_required")
         rows.append(row)
     out = pd.DataFrame(rows)
     if out.empty:

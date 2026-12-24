@@ -14,7 +14,7 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
     from matplotlib.lines import Line2D
 
     b = selection.boundaries
-    c = selection.candidate
+    c = getattr(selection, "candidate", None)
     h = np.asarray(b.H, dtype=float)
     if (
         len(h) < 2
@@ -34,13 +34,15 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
             raise ValueError("Saved interval grid differs from the frozen boundaries")
     fig, axes = plt.subplots(1, 2, figsize=(14, 6.8))
     fig.subplots_adjust(top=0.81, bottom=0.32, wspace=0.25)
-    fig.suptitle(
-        f"Итоговые практические границы · α={c.alpha:g} · {c.method.upper()}", y=0.98, fontsize=14
+    title = f"Практические границы · α={b.alpha:g}" if c is None else (
+        f"Итоговые практические границы · α={c.alpha:g} · {c.method.upper()}"
     )
+    fig.suptitle(title, y=0.98, fontsize=14)
     fig.text(
         0.5,
         0.90,
-        f"Окна: H — {c.H}, снос a — {c.drift}, σ — {c.sigma} дней · выбор на validation",
+        ("Cash ниже μ₁   •   Регрессия между границами   •   Hold выше μ₂" if c is None else
+         f"Окна: H — {c.H}, снос a — {c.drift}, σ — {c.sigma} дней · выбор на validation"),
         ha="center",
         fontsize=10,
     )
@@ -48,6 +50,7 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
     notes = []
     unconfirmed = []
     plotted_intervals = []
+    has_recovered = False
     missing_intervals = []
     for side, values, color in (
         (1, np.asarray(b.mu1), "#2869ac"),
@@ -56,7 +59,9 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
         status = np.asarray(b.statuses.get(side, np.full(len(h), "fitted")))
         imputed = status == "interpolated"
         uncertain = status == "fitted_unconfirmed"
-        ordinary = ~imputed & ~uncertain
+        recovered = status == "fitted_recovered"
+        has_recovered |= recovered.any()
+        ordinary = ~imputed & ~uncertain & ~recovered
         weak = imputed | uncertain
         notes.append(
             f"μ{side}: " + (", ".join(f"{v:g}" for v in h[imputed]) if imputed.any() else "нет")
@@ -106,7 +111,8 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
                     color=color,
                     lw=1.7,
                 )
-            # Each H has one marker for this curve. The three sets are disjoint.
+            if recovered.any():
+                ax.scatter(h[recovered], values[recovered], marker="^", s=46, color=color, zorder=5)
             ax.scatter(h[ordinary], values[ordinary], s=16, color=color, zorder=3)
             ax.scatter(
                 h[uncertain], values[uncertain], s=30, facecolors="none", edgecolors=color, zorder=4
@@ -133,6 +139,11 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
                 ys = np.r_[ys, low[visible & bounded], high[visible & bounded]]
         pad = max(0.02, float(np.ptp(ys)) * 0.08)
         ax.set_ylim(ys.min() - pad, ys.max() + pad)
+        if c is None:
+            lower, upper = ax.get_ylim()
+            ax.fill_between(h, lower, b.mu1, color="#8494a2", alpha=.20, zorder=-1)
+            ax.fill_between(h, b.mu1, b.mu2, color="#eab442", alpha=.23, zorder=-1)
+            ax.fill_between(h, b.mu2, upper, color="#219176", alpha=.18, zorder=-1)
         ax.axhline(0, color="gray", lw=0.7)
         ax.axvline(0.5, color="gray", lw=0.7, ls=":")
         _style(ax)
@@ -152,6 +163,8 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
             label="Нет ограниченного интервала",
         ),
     ]
+    if has_recovered:
+        handles.append(Line2D([], [], color="gray", marker="^", ls="none", label="Повторные пересечения"))
     if show_intervals:
         levels = (
             []
@@ -192,4 +205,15 @@ def plot_final_boundaries(selection, *, output_dir=None, show_intervals=True):
         output = Path(output_dir)
         output.mkdir(parents=True, exist_ok=True)
         fig.savefig(output / "final_boundaries.png", dpi=180)
+    return fig
+
+
+def plot_epsilon(grid):
+    """Relative tolerance on the same H grid used for the two boundaries."""
+    fig, ax = plt.subplots(figsize=(10, 3.8), layout="constrained")
+    ax.plot(grid.frame.H, grid.frame.epsilon, "o-", color="#176b74", markersize=4)
+    ax.set(title=f"Допуск ε(H) = α × V(0, H) при α = {grid.boundaries.alpha:g}", xlabel="H", ylabel="ε(H)")
+    ax.set_ylim(bottom=0)
+    _style(ax)
+    fig.savefig(grid.directory / "epsilon.png", dpi=160)
     return fig

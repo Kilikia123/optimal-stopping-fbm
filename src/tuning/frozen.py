@@ -120,7 +120,7 @@ def load_frozen_selection(path, *, run_dir=None):
     audit_path = path.parent / "test_complete.json"
     if not audit_path.exists():
         raise FileNotFoundError(
-            "Finish the independent synthetic test in notebook 04 before using 05"
+            "Finish the independent synthetic test before loading a tuning selection"
         )
     audit = json.loads(audit_path.read_text())
     if audit["frozen_identity"] != digest(frozen) or audit["test_ranking_hash"] != digest(
@@ -139,7 +139,7 @@ def load_frozen_selection(path, *, run_dir=None):
         config = TuningConfig(**manifest["config"])
     except TypeError as error:
         raise ValueError(
-            "Saved tuning configuration is obsolete; rerun 06 with a new TUNING_ID"
+            "Saved tuning configuration is obsolete. Repeat synthetic tuning with a new TUNING_ID"
         ) from error
     current = json.loads(json.dumps(_experiment_identity(bank, config)))
     if current != manifest:

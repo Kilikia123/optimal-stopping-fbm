@@ -30,8 +30,11 @@ class TuningConfig:
     validation_months: int = 120
     test_months: int = 120
     top_k: int = 10
+    resolve_repeats: bool = False
 
     def __post_init__(self):
+        if not isinstance(self.resolve_repeats, bool):
+            raise ValueError("resolve_repeats must be boolean")
         for name in ("H_windows", "drift_windows", "sigma_windows"):
             seq = getattr(self, name)
             if not seq or len(set(seq)) != len(seq):

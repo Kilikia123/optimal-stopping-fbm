@@ -12,9 +12,9 @@ from infrastructure.storage import atomic_json
 
 
 def experiment_ids(window):
-    """Names shared by the grid, tuning, market and analytical notebooks."""
+    """Reserve new runs for grids based solely on pilot envelopes."""
     suffix = "baseline" if window is None else f"window{window}"
-    return f"daily21_{suffix}_train40k_test80k_adaptive_v3", f"small_alpha_{suffix}_adaptive_v3"
+    return f"daily21_{suffix}_train40k_test80k_adaptive_v4", f"small_alpha_{suffix}_adaptive_v4"
 
 
 def active_experiment(results):

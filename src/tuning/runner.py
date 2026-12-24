@@ -134,6 +134,8 @@ def run_synthetic_tuning(run_dir, output, config=TuningConfig(), *, progress=Non
     else:
         atomic_json(path, manifest)
     frames = prepare_boundary_grids(run_dir, output, config)
+    if config.resolve_repeats and set(frames) != set(config.alphas):
+        raise ValueError("Incomplete boundary grids. See excluded_alphas.csv and repeated_crossings.csv")
     available = [c for c in candidates(config) if c.alpha in frames]
     by_key = {c.key: c for c in available}
     coarse = _stage("coarse", available, frames, config, bank, output, progress)

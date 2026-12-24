@@ -34,6 +34,25 @@ def stationary_bootstrap_indices(n, n_boot, mean_block, rng):
     return idx
 
 
+def stationary_bootstrap_sums(values, n_boot, mean_block, rng):
+    """Sum jointly resampled columns using geometric blocks on a circular time axis."""
+    n, width = values.shape
+    if not n or n_boot < 1 or mean_block < 1:
+        raise ValueError("Invalid sample size or block length")
+    # Prefix sums avoid materializing n_boot × n × width observations.
+    prefix = np.vstack([np.zeros(width), values.cumsum(axis=0)])
+    total = np.zeros((n_boot, width))
+    remaining = np.full(n_boot, n)
+    while remaining.any():
+        active = np.flatnonzero(remaining)
+        starts = rng.integers(n, size=len(active))
+        lengths = np.minimum(rng.geometric(1 / mean_block, size=len(active)), remaining[active])
+        ends = starts + lengths
+        total[active] += prefix[ends.clip(max=n)] - prefix[starts] + prefix[(ends - n).clip(min=0)]
+        remaining[active] -= lengths
+    return total
+
+
 def paired_difference(
     result, a="model", b="buy_hold", *, confidence=0.95, n_boot=2000, seed=0, mean_block=None
 ):
