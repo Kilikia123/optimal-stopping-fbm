@@ -447,7 +447,7 @@ H_reg = 0.5 + λ × d
 его вес. Степень $`\gamma>0`$ управляет чувствительностью к слабому совпадению.
 
 ```math
-w=\big[\max\{(2p-1)\operatorname{sign}(a_{\mathrm{loc}}),0\}\big]^\gamma,
+w=\left[\max\{(2p-1)\mathrm{sign}(a_{\mathrm{loc}}),0\}\right]^\gamma.
 ```
 
 ```math
